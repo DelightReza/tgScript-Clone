@@ -1,0 +1,105 @@
+name: Telegram Transfer
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_chat:
+        description: 'Source Chat'
+        required: true
+        default: ''
+      source_topic:
+        description: 'Source Topic ID'
+        required: false
+        default: ''
+      start_id:
+        description: 'Start Message ID'
+        required: true
+        default: ''
+      end_id:
+        description: 'End Message ID'
+        required: true
+        default: ''
+      target_chat:
+        description: 'Target Chat'
+        required: true
+        default: ''
+      target_topic:
+        description: 'Target Topic ID'
+        required: false
+        default: ''
+      types:
+        description: 'File Types'
+        required: false
+        default: 'all'
+
+jobs:
+  transfer-job:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350 # Max 6 hours
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install System Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install Python Libraries
+        run: |
+          pip install pyrogram tgcrypto tqdm python-dotenv
+
+      - name: Generate .env Config
+        # This creates the .env file exactly as your script expects it
+        run: |
+          echo "API_ID=${{ secrets.API_ID }}" >> .env
+          echo "API_HASH=${{ secrets.API_HASH }}" >> .env
+          echo "SESSION_NAME=tgScript" >> .env
+          echo "MAX_FILE_SIZE=1.9" >> .env
+          echo "THUMBNAIL_TIME=00:00:05" >> .env
+          echo "MAX_RETRIES=5" >> .env
+          echo "RETRY_DELAY=10" >> .env
+          echo "VIDEO_EXTENSIONS=.mp4,.mkv,.avi,.mov,.m4v,.flv,.wmv" >> .env
+          echo "DOWNLOAD_DIR=tg_downloads" >> .env
+          echo "✅ .env file created"
+
+      - name: Restore Session File
+        run: |
+          if [ -z "${{ secrets.SESSION_FILE_B64 }}" ]; then
+            echo "❌ Error: SESSION_FILE_B64 secret is missing!"
+            exit 1
+          fi
+          # Decode the secret back into binary tgScript.session
+          echo "${{ secrets.SESSION_FILE_B64 }}" | base64 -d > tgScript.session
+          echo "✅ Session file restored"
+
+      - name: Run Transfer
+        run: |
+          # 1. Build the command
+          CMD="python tgScript.py \
+            --source-chat ${{ inputs.source_chat }} \
+            --source-topic ${{ inputs.source_topic }} \
+            --start ${{ inputs.start_id }} \
+            --end ${{ inputs.end_id }} \
+            --target-chat ${{ inputs.target_chat }} \
+            --target-topic ${{ inputs.target_topic }} \
+            --types ${{ inputs.types }}"
+
+          echo "🚀 Executing: $CMD"
+          
+          # 2. Run it (piping 'y' to auto-confirm the script's prompt)
+          echo "y" | $CMD
+
+      - name: Upload State File (On Failure)
+        # If the script fails, this uploads the state file so you can see where it stopped
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: transfer_state
+          path: transfer_state.json
